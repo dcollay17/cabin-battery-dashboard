@@ -3,7 +3,8 @@
 A small, self-contained dashboard for an off-grid battery system. It shows the
 battery percentage from a **JK BMS** (over Bluetooth) next to the figures from a
 **VEVOR LVM3000 inverter** (read over the local Wi-Fi), with live power flow,
-history charts, and daily solar/generator/house energy.
+history charts, daily solar/generator/house energy, and a local weather &
+sun-forecast panel.
 
 No account or internet service is needed. The inverter is only ever **read**. BMS
 settings can be changed from a separate settings page, protected by a PIN.
@@ -25,6 +26,7 @@ committed. Edit it in a text editor:
 | Field | Meaning |
 |---|---|
 | `listen` | `127.0.0.1` = this computer only; `0.0.0.0` = anyone on your Wi-Fi |
+| `location` | `lat` / `lon` / `place` for the local weather & sun panel; leave `lat`/`lon` null to hide it. Your coordinates stay in this file and are never committed. |
 | `bms.address` | leave empty to find a device whose name starts with `JK` |
 | `bms.protocol` | `auto`, `JK02_32S`, or `JK02_24S` |
 | `bms.poll_seconds` | how often a BMS reading is taken (5 or more) |

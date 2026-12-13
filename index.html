@@ -82,6 +82,12 @@ select { font: inherit; color: var(--ink); background: var(--raise); border: 1px
 .track::after { content: ""; position: absolute; left: 50%; top: -5px; bottom: -5px; width: 1px; background: var(--soft); }
 .track i { position: absolute; inset-block: 0; border-radius: 4px; }
 
+.now { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 14px; margin-top: 14px; }
+.tile { background: var(--raise); border-radius: 12px; padding: 16px 18px; }
+.tile b { display: block; font-size: 30px; font-weight: 700; line-height: 1.05; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.tile span { display: block; margin-top: 4px; color: var(--ink); font-weight: 600; font-size: 14px; }
+.tile small { display: block; margin-top: 2px; color: var(--soft); font-size: 13px; }
+
 #facts { background: var(--raise); margin-top: 24px; }
 #facts .in { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 56px; padding-block: 36px; }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 0 16px; margin: 12px 0 0; }
@@ -162,6 +168,16 @@ th:first-child, td:first-child { text-align: left; padding-left: 0; } th { color
 <div class="trouble" id="alarms" hidden><div class="in"></div></div>
 
 <main class="in">
+  <section class="chart" id="nowsec">
+    <div class="head"><h2>Right now</h2></div>
+    <div class="now" id="now"></div>
+  </section>
+  <section class="chart" id="weathersec">
+    <div class="head"><h2>Weather &amp; sun</h2><span class="soft" id="wxplace"></span></div>
+    <div class="now" id="wxtiles"></div>
+    <div class="plot" id="wxsun"></div>
+    <p class="soft" id="wxnote" style="margin-top:12px"></p>
+  </section>
   <div class="bar">
     <div class="pick" id="range" role="group" aria-label="Time shown">
       <button data-h="24" aria-pressed="true">24 hours</button><button data-h="168" aria-pressed="false">7 days</button><button data-h="720" aria-pressed="false">30 days</button>
@@ -179,6 +195,21 @@ th:first-child, td:first-child { text-align: left; padding-left: 0; } th { color
     <div class="head"><h2>Power</h2>
       <div class="key"><span><i style="--c:var(--solar)"></i>Solar</span><span><i style="--c:var(--house)"></i>House</span><span><i style="--c:var(--gen)"></i>Generator</span><span><i style="--c:var(--battery)"></i>Battery (above zero is charging)</span></div></div>
     <div class="plot" id="ppower"></div>
+  </section>
+  <section class="chart">
+    <div class="head"><h2>Pack voltage</h2>
+      <div class="key"><span><i style="--c:var(--battery)"></i>Battery voltage — climbs while charging, falls under load</span></div></div>
+    <div class="plot" id="pvolts"></div>
+  </section>
+  <section class="chart">
+    <div class="head"><h2>Cell balance over time</h2>
+      <div class="key"><span><i style="--c:var(--battery)"></i>Gap between highest and lowest cell — lower is better, a slow rise means a tiring cell</span></div></div>
+    <div class="plot" id="pspread"></div>
+  </section>
+  <section class="chart">
+    <div class="head"><h2>Battery temperature over time</h2>
+      <div class="key"><span><i style="--c:var(--solar)"></i>Battery temperature</span></div></div>
+    <div class="plot" id="ptemp"></div>
   </section>
 
   <div class="two">
@@ -251,6 +282,8 @@ function ageOf(entry, now) {
 }
 function live(s) {
   const b = s.bms.data, i = s.inverter.data, ba = ageOf(s.bms, s.now), ia = ageOf(s.inverter, s.now);
+  const loc = s.location || null;
+  if (CABIN === undefined || JSON.stringify(loc) !== JSON.stringify(CABIN)) { CABIN = loc; loadWeather(); }
   document.body.classList.toggle("old", !!b && ba.stale);
   const soc = $("soc"); soc.textContent = b ? b.soc : "–"; if (b) soc.append(html("small", "%"));
   document.title = b && !ba.stale ? `${b.soc}% · Cabin battery` : "Cabin battery";
@@ -259,7 +292,7 @@ function live(s) {
   $("left").textContent = !b ? (s.bms.error ? "The BMS can’t be read" : "Waiting for the first reading") : ba.stale ? "This is an old reading"
     : !e || e.state === "steady" ? "Holding steady"
     : e.state === "charging" ? `Full in about ${span(e.hours)}` : `About ${span(e.hours)} left at this rate`;
-  $("second").textContent = i && known(i.soc) ? `The inverter estimates ${i.soc}%${ia.stale ? " (old reading)" : ""}.` : "";
+  $("second").textContent = i && known(i.soc) ? `Trust the big number — it’s from the BMS. The inverter’s own guess (${i.soc}%${ia.stale ? ", old" : ""}) is calibrated for a different battery, so it reads high.` : "";
   $("age").textContent = ba.age === null ? "" : `Read ${ago(ba.age)}`;
 
   const solar = ia.stale ? null : field(i, "Solar power"), house = ia.stale ? null : field(i, "Load power");
@@ -275,6 +308,7 @@ function live(s) {
   flow("fsolar", solar); flow("fhouse", house); flow("fbatt", batt);
   $("fbatt").setAttribute("d", batt > 0 ? "M300 330V352" : "M300 352V330");
   document.querySelectorAll(".lamp").forEach(l => l.setAttribute("fill", house > 10 ? "#ffd27a" : "#1a2826"));
+  nowTiles(b, ba.stale, batt, house, solar, running, gen, e);
 
   const errors = [["BMS", s.bms.error], ["Inverter", s.inverter.error]].filter(x => x[1]);
   $("trouble").hidden = !errors.length;
@@ -304,6 +338,25 @@ function live(s) {
   }
   if (i) facts($("finv"), [...(i.mode ? [["Mode", i.mode]] : []), ...i.fields
     .filter(f => i.source === "wifi" ? !/SOC|^(Load|Solar|Battery|Generator) power$/.test(f.title) : /batt/i.test(f.title)).map(f => [f.title, `${f.value} ${f.unit}`])]);
+}
+function nowTiles(b, stale, batt, house, solar, running, gen, e) {
+  const box = $("now");
+  if (!b || stale) { box.replaceChildren(html("p", b ? "Waiting for a fresh reading." : "Waiting for the first reading.", "empty")); return; }
+  const tiles = [], add = (big, label, sub) => tiles.push([big, label, sub || ""]);
+  add(`${(b.remaining_ah * b.voltage / 1000).toFixed(1)} kWh`, "Energy left", `${b.remaining_ah.toFixed(0)} Ah · of ~8 kWh`);
+  if (known(batt)) add(watts(Math.abs(batt)), batt > 10 ? "Charging" : batt < -10 ? "Supplying" : "Idle", batt > 10 ? "into the battery" : batt < -10 ? "powering the cabin" : "");
+  if (known(b.current) && Math.abs(b.current) >= 1) add(`${(Math.abs(b.current) / b.capacity_ah).toFixed(2)}C`, b.current > 0 ? "Charge rate" : "Draw rate", `${Math.abs(b.current).toFixed(1)} A`);
+  if (e && e.state !== "steady") add(span(e.hours), e.state === "charging" ? "Until ~full" : "Until empty", "at this rate");
+  const gap = Math.round((b.cell_max - b.cell_min) * 1000);
+  add(`${gap} mV`, "Cell spread", gap <= 15 ? "very even" : gap <= 40 ? "fairly even" : "uneven");
+  if (known(batt) && known(house)) {
+    const over = (running ? gen : 0) + (solar || 0) + Math.max(0, -batt) - house - Math.max(0, batt);
+    if (over >= -40 && over <= 3000) add(watts(Math.max(0, over)), "Inverter use", "running + conversion");
+  }
+  if (known(b.temp_1)) add(`${b.temp_1} °C`, "Battery temp", known(b.temp_mos) ? `BMS ${b.temp_mos} °C` : "");
+  box.replaceChildren(...tiles.map(([big, label, sub]) => {
+    const t = html("div", null, "tile"); t.append(html("b", big), html("span", label)); if (sub) t.append(html("small", sub)); return t;
+  }));
 }
 function cells(b) {
   const mean = b.cell_sum / b.cells.length, off = b.cells.map(v => (v - mean) * 1000);
@@ -336,7 +389,7 @@ function place(tip, box, x) {
   tip.hidden = false;
   const w = tip.offsetWidth; tip.style.left = `${x + 14 + w > box.clientWidth ? Math.max(0, x - w - 14) : x + 14}px`;
 }
-function lineChart(box, lines, { lo, hi, fmt, height, mark }) {
+function lineChart(box, lines, { lo, hi, fmt, height, mark, tight }) {
   box.replaceChildren();
   const rows = series?.rows || [], col = name => series.columns.indexOf(name);
   const usable = rows.filter(r => lines.some(l => known(r[col(l.col)])));
@@ -347,7 +400,8 @@ function lineChart(box, lines, { lo, hi, fmt, height, mark }) {
   const t1 = Math.max(Date.now() / 1000, usable.at(-1)[0]), t0 = Math.max(t1 - hours * 3600, Math.min(usable[0][0], t1 - 3600));
   if (!known(lo)) {
     const all = usable.flatMap(r => lines.map(l => r[col(l.col)])).filter(known);
-    lo = Math.min(0, ...all); hi = Math.max(100, ...all); const pad = (hi - lo) * .06; hi += pad; if (lo < 0) lo -= pad;
+    if (tight) { lo = Math.min(...all); hi = Math.max(...all); const pad = (hi - lo || 1) * .15; lo -= pad; hi += pad; }
+    else { lo = Math.min(0, ...all); hi = Math.max(100, ...all); const pad = (hi - lo) * .06; hi += pad; if (lo < 0) lo -= pad; }
   }
   const X = t => m.l + (t - t0) / (t1 - t0) * (W - m.l - m.r), Y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
   const svg = el("svg", { height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": lines.map(l => l.name).join(", ") });
@@ -422,7 +476,71 @@ function draw() {
     { lo: 0, hi: 100, fmt: v => `${Math.round(v)}%`, height: small ? 220 : 280, mark: limit });
   lineChart($("ppower"), [{ col: "solar_watts", name: "Solar", color: "var(--solar)", fill: true }, { col: "load_watts", name: "House", color: "var(--house)" }, { col: "gen_watts", name: "Generator", color: "var(--gen)", hideZero: true }, { col: "bms_watts", name: "Battery", color: "var(--battery)" }],
     { fmt: watts, height: small ? 240 : 320 });
+  lineChart($("pvolts"), [{ col: "bms_volts", name: "Pack voltage", color: "var(--battery)" }],
+    { tight: true, fmt: v => `${v.toFixed(1)} V`, height: small ? 200 : 260 });
+  lineChart($("pspread"), [{ col: "cell_spread", name: "Cell spread", color: "var(--battery)" }],
+    { tight: true, fmt: v => `${Math.round(v)} mV`, height: small ? 180 : 230 });
+  lineChart($("ptemp"), [{ col: "batt_temp", name: "Battery", color: "var(--solar)" }],
+    { tight: true, fmt: v => `${v.toFixed(1)}°`, height: small ? 180 : 230 });
   dailyChart();
+}
+
+/* ---- weather ---- */
+let CABIN = undefined;  // filled from config via /api/status, so the location is never in the shared code
+let wx = null;
+const hm = iso => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const sunWord = g => g < 40 ? "no real sun" : g < 150 ? "weak sun" : g < 400 ? "some sun" : g < 700 ? "good sun" : "strong sun";
+async function loadWeather() {
+  if (!CABIN || !known(CABIN.lat) || !known(CABIN.lon)) { wx = null; drawWeather(); return; }
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${CABIN.lat}&longitude=${CABIN.lon}`
+    + "&current=temperature_2m,cloud_cover,shortwave_radiation,weather_code"
+    + "&hourly=shortwave_radiation&daily=sunrise,sunset&timezone=auto&forecast_days=2&temperature_unit=fahrenheit";
+  try { wx = await (await fetch(u, { cache: "no-store" })).json(); } catch { wx = "error"; }
+  drawWeather();
+}
+function sunPeak() {
+  if (!wx?.hourly) return null;
+  const now = Date.now(), T = wx.hourly.time, G = wx.hourly.shortwave_radiation; let bi = -1, bv = 0;
+  for (let i = 0; i < T.length; i++) { const t = new Date(T[i]).getTime(); if (t < now - 3.6e6 || t > now + 24 * 3.6e6) continue; if (G[i] > bv) { bv = G[i]; bi = i; } }
+  return bi >= 0 && bv >= 40 ? new Date(T[bi]).toLocaleTimeString([], { hour: "numeric" }) : null;
+}
+function sunChart(box) {
+  box.replaceChildren();
+  if (!wx?.hourly) return;
+  const now = Date.now(), T = wx.hourly.time, G = wx.hourly.shortwave_radiation, pts = [];
+  for (let i = 0; i < T.length; i++) { const t = new Date(T[i]).getTime(); if (t < now - 3.6e6 || t > now + 24 * 3.6e6) continue; pts.push([t, G[i]]); }
+  if (pts.length < 2) return;
+  const W = box.clientWidth, H = 170, m = { l: 48, r: 12, t: 12, b: 26 };
+  const t0 = pts[0][0], t1 = pts.at(-1)[0], hi = Math.max(200, ...pts.map(p => p[1])) * 1.1;
+  const X = t => m.l + (t - t0) / (t1 - t0) * (W - m.l - m.r), Y = v => m.t + (hi - v) / hi * (H - m.t - m.b);
+  const svg = el("svg", { height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Sunlight on the ground over the next 24 hours" });
+  for (const v of ticks(0, hi, 4)) svg.append(el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: v ? "var(--line)" : "var(--soft)" }), el("text", { x: m.l - 8, y: Y(v) + 4, "text-anchor": "end" }, v));
+  for (const [t, label] of timeTicks(t0 / 1000, t1 / 1000, W / 72)) if (X(t * 1000) > m.l + 14 && X(t * 1000) < W - 20) svg.append(el("text", { x: X(t * 1000), y: H - 6, "text-anchor": "middle" }, label));
+  const d = "M" + pts.map(p => `${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join("L");
+  svg.append(el("path", { d: `${d}L${X(pts.at(-1)[0]).toFixed(1)} ${Y(0)}L${X(pts[0][0]).toFixed(1)} ${Y(0)}Z`, fill: "var(--solar)", opacity: .22 }));
+  svg.append(el("path", { d, fill: "none", stroke: "var(--solar)", "stroke-width": 2.5, "stroke-linejoin": "round" }));
+  const nx = X(Math.min(t1, Math.max(t0, now)));
+  svg.append(el("line", { x1: nx, x2: nx, y1: m.t, y2: H - m.b, stroke: "var(--ink)", "stroke-dasharray": "4 4" }));
+  box.append(svg);
+}
+function drawWeather() {
+  const tiles = $("wxtiles"), box = $("wxsun"), note = $("wxnote");
+  $("wxplace").textContent = CABIN && CABIN.place ? CABIN.place : "";
+  if (!CABIN || !known(CABIN.lat) || !known(CABIN.lon)) {
+    tiles.replaceChildren(); box.replaceChildren(html("p", "Add your latitude and longitude to config.json to see local weather and sun.", "empty")); note.textContent = ""; return;
+  }
+  if (!wx) return;
+  if (wx === "error" || !wx.current) {
+    tiles.replaceChildren(); box.replaceChildren(html("p", "Weather needs an internet connection — it appears when the device viewing this page has one.", "empty")); note.textContent = ""; return;
+  }
+  const c = wx.current, ghi = Math.round(c.shortwave_radiation), cloud = Math.round(c.cloud_cover);
+  const cards = [[`${cloud}%`, "Cloud cover", cloud >= 80 ? "overcast" : cloud >= 40 ? "partly cloudy" : "mostly clear"],
+    [`${ghi} W/m²`, "Sun on the ground", sunWord(ghi)], [`${Math.round(c.temperature_2m)} °F`, "Air temperature", ""]];
+  if (wx.daily?.sunrise?.[0]) cards.push([`${hm(wx.daily.sunrise[0])}–${hm(wx.daily.sunset[0])}`, "Daylight today", ""]);
+  tiles.replaceChildren(...cards.map(([b, l, s]) => { const t = html("div", null, "tile"); t.append(html("b", b), html("span", l)); if (s) t.append(html("small", s)); return t; }));
+  sunChart(box);
+  const peak = sunPeak();
+  note.textContent = "Rough guide only. The panels sit on the front and back porch roofs, facing opposite ways, in a creek canyon with trees — so real output runs well below this open-sky figure: mornings favor one roof, afternoons the other, and the canyon walls plus coastal cloud cut both." + (peak ? ` Best sun today around ${peak}.` : "");
 }
 
 /* ---- refresh ---- */
@@ -454,9 +572,9 @@ $("phone").addEventListener("click", async () => {
   } catch { $("phonenote").textContent = "That did not work. Is the dashboard program still running?"; }
 });
 let wide = innerWidth, timer;
-addEventListener("resize", () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(timer); timer = setTimeout(draw, 120); });
+addEventListener("resize", () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(timer); timer = setTimeout(() => { draw(); drawWeather(); }, 120); });
 sky(); refresh(); load();
-setInterval(refresh, 5000); setInterval(load, 60000); setInterval(sky, 60000);
+setInterval(refresh, 5000); setInterval(load, 60000); setInterval(sky, 60000); setInterval(loadWeather, 900000);
 }
 </script>
 </body>

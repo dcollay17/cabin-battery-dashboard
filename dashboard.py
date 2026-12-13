@@ -938,7 +938,7 @@ class Handler(BaseHTTPRequestHandler):
             with state_lock:
                 snapshot = {name: dict(entry) for name, entry in state.items()}
             body = json.dumps({"now": time.time(), **snapshot, "estimate": estimate(snapshot["bms"]),
-                               "bms_free_until": bms_free_until}).encode()
+                               "bms_free_until": bms_free_until, "location": load_config().get("location")}).encode()
             return self.reply(200, "application/json", body)
         return self.reply(404, "text/plain", b"Not found")
 

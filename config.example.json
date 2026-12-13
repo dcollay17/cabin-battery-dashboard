@@ -1,6 +1,11 @@
 {
   "port": 8000,
   "listen": "127.0.0.1",
+  "location": {
+    "lat": null,
+    "lon": null,
+    "place": "Your town, STATE"
+  },
   "bms": {
     "address": "",
     "protocol": "auto",

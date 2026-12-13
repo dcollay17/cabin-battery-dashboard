@@ -7,14 +7,18 @@ import time
 from inverter_wifi import AC_INPUT_VOLTS
 
 COLUMNS = ("bms_soc", "bms_volts", "bms_amps", "bms_watts", "bms_ah",
+           "cell_spread", "batt_temp",
            "inv_soc", "solar_watts", "load_watts", "gen_watts", "gen_volts")
 KEEP_DAYS = 800
 MAX_GAP = 300  # seconds; a longer silence counts as "not recorded", not as steady power
 
 
 def bms_values(data):
+    cells = data.get("cells") or []
+    spread = (max(cells) - min(cells)) * 1000 if cells else None
     return {"bms_soc": data["soc"], "bms_volts": data["voltage"], "bms_amps": data["current"],
-            "bms_watts": data["power"], "bms_ah": data["remaining_ah"]}
+            "bms_watts": data["power"], "bms_ah": data["remaining_ah"],
+            "cell_spread": spread, "batt_temp": data.get("temp_1")}
 
 
 def inverter_values(data):
@@ -73,7 +77,7 @@ class History:
     def series(self, hours, now=None):
         """About 300 averaged points covering the last hours."""
         bucket = max(60, int(hours * 3600 / 288 // 60) * 60)
-        names = ("bms_soc", "inv_soc", "solar_watts", "load_watts", "bms_watts", "gen_watts")
+        names = ("bms_soc", "inv_soc", "solar_watts", "load_watts", "bms_watts", "gen_watts", "bms_volts", "cell_spread", "batt_temp")
         averages = ", ".join(f"ROUND(AVG({name}), 1)" for name in names)
         rows = self._query(
             f"SELECT ts / ? * ? AS t, {averages} FROM samples WHERE ts >= ? GROUP BY t ORDER BY t",
