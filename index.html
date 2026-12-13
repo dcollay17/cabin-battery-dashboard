@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cabin battery</title>
+<style>
+:root {
+  color-scheme: dark;
+  --ground: #12211f; --raise: #1b2e2b; --line: #2d4440; --ink: #eef5f1; --soft: #a9bdb6;
+  --battery: #338ced; --solar: #d28e05; --house: #00a888; --gen: #b04aa6; --low: #dc3c3d;
+  --sky-a: #101a3a; --sky-b: #2b3f6b; --ridge-far: #26385c; --ridge: #1b2c44;
+}
+[data-sky=dawn] { --sky-a: #2c3867; --sky-b: #a4586a; --ridge-far: #5d4668; --ridge: #33354f; }
+[data-sky=day]  { --sky-a: #174d7c; --sky-b: #35759c; --ridge-far: #2c5f7d; --ridge: #234a58; }
+[data-sky=dusk] { --sky-a: #262a5c; --sky-b: #a14f4b; --ridge-far: #553b5e; --ridge: #302f4a; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ground); color: var(--ink); overflow-x: clip;
+       font: 16px/1.5 Bahnschrift, "DIN Alternate", "Roboto", system-ui, sans-serif; }
+.in { max-width: 1240px; margin: auto; padding-inline: clamp(16px, 4vw, 48px); }
+h1, h2, p { margin: 0; }
+h2 { font-size: 24px; font-weight: 600; line-height: 1.15; }
+.soft { color: var(--soft); }
+a { color: var(--ink); }
+:focus-visible { outline: 3px solid var(--battery); outline-offset: 2px; }
+
+#warn { background: var(--low); color: #fff; font-size: 18px; font-weight: 600; }
+#warn .in { display: flex; gap: 12px; align-items: center; padding-block: 12px; }
+#warn svg { width: 26px; flex: none; }
+[hidden] { display: none !important; }
+
+/* Hero: the sky runs edge to edge and the cabin stands on the page's own ground. */
+#hero { position: relative; background: linear-gradient(var(--sky-a), var(--sky-b)); overflow: hidden; }
+#ridge { position: absolute; inset: auto 0 0; width: 100%; height: 46%; }
+#hero .in { position: relative; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; }
+#read { position: relative; z-index: 1; padding-block: clamp(20px, 2.6vw, 34px) calc(min(10vw, 124px) + 14px); }
+h1 { font-size: 20px; font-weight: 600; }
+#soc { font-size: clamp(112px, 14vw, 184px); font-weight: 700; line-height: .95; letter-spacing: -.04em; margin: 20px 0 6px -.04em; }
+#soc small { font-size: .45em; font-weight: 600; letter-spacing: 0; }
+#left { font-size: clamp(22px, 2.4vw, 30px); font-weight: 600; line-height: 1.2; }
+#read p + p { margin-top: 10px; }
+#read .note { color: #dfe7f2; max-width: 46ch; }
+#scene { display: block; overflow: visible; width: 100%; height: auto; align-self: end; }
+#scene text { fill: #fff; font-weight: 600; text-anchor: middle; }
+#scene .w { font-size: 26px; } #scene .t { font-size: 17px; font-weight: 400; fill: #dfe7f2; }
+.flow { fill: none; stroke-width: 7; stroke-linecap: round; stroke-dasharray: 2 15; animation: run var(--t, 2s) linear infinite; }
+.wire { fill: none; stroke: #0b1514; stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; }
+@keyframes run { to { stroke-dashoffset: -68; } }
+@media (prefers-reduced-motion: reduce) { .flow { animation: none; } }
+.old #soc, .old #scene { opacity: .45; }
+.trouble { background: var(--raise); border-left: 0; }
+.trouble .in { padding-block: 12px; overflow-wrap: anywhere; }
+
+.bar { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center; padding-block: 32px 8px; }
+.bar label { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+.pick { display: flex; background: var(--raise); border-radius: 10px; padding: 4px; }
+.pick button { all: unset; box-sizing: border-box; cursor: pointer; min-height: 44px; padding: 9px 18px; border-radius: 7px; color: var(--soft); text-align: center; }
+.pick button[aria-pressed=true] { background: var(--ink); color: var(--ground); font-weight: 600; }
+.pick button:focus-visible { outline: 3px solid var(--battery); }
+select { font: inherit; color: var(--ink); background: var(--raise); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 0 12px; }
+
+.chart { padding-block: 24px; }
+.head { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: baseline; justify-content: space-between; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 20px; color: var(--soft); }
+.key i { display: inline-block; width: 20px; height: 0; border-top: 3px solid var(--c); margin-right: 8px; vertical-align: middle; }
+.key i.dash { border-top-style: dashed; } .key i.box { height: 12px; width: 12px; border: 0; background: var(--c); border-radius: 3px; }
+.plot { position: relative; margin-top: 12px; }
+.plot svg { display: block; width: 100%; touch-action: pan-y; }
+.plot text { fill: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tip { position: absolute; top: 0; pointer-events: none; background: #f4f8f6; color: #12211f; border-radius: 8px; padding: 8px 12px; font-size: 14px; white-space: nowrap; z-index: 2; }
+.tip b { display: block; } .tip i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--c); margin-right: 7px; }
+.tools { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+.tools a, .tools button { font: inherit; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; color: var(--ink); background: var(--ground); border: 1px solid var(--line); border-radius: 8px; text-decoration: none; cursor: pointer; }
+.empty { padding: 36px 0; color: var(--soft); max-width: 60ch; }
+
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 56px; padding-block: 24px; }
+.big { display: flex; flex-wrap: wrap; gap: 12px 32px; margin-top: 12px; }
+.big b { display: block; font-size: 38px; line-height: 1.1; font-weight: 700; }
+.cell { display: grid; grid-template-columns: 4.2em minmax(0, 1fr) 5em; gap: 12px; align-items: center; height: 34px; font-variant-numeric: tabular-nums; }
+.cell span:last-child { text-align: right; }
+.track { position: relative; height: 14px; background: var(--raise); border-radius: 4px; }
+.track::after { content: ""; position: absolute; left: 50%; top: -5px; bottom: -5px; width: 1px; background: var(--soft); }
+.track i { position: absolute; inset-block: 0; border-radius: 4px; }
+
+#facts { background: var(--raise); margin-top: 24px; }
+#facts .in { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 56px; padding-block: 36px; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 0 16px; margin: 12px 0 0; }
+dt, dd { margin: 0; padding: 8px 0; border-bottom: 1px solid var(--line); }
+dt { color: var(--soft); } dd { text-align: right; font-variant-numeric: tabular-nums; }
+footer { background: var(--raise); padding-bottom: 36px; }
+summary { cursor: pointer; min-height: 44px; padding: 10px 0; }
+table { border-collapse: collapse; width: 100%; max-width: 640px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 8px 0 8px 12px; border-bottom: 1px solid var(--line); font-weight: 400; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; } th { color: var(--soft); } td { white-space: nowrap; }
+@media (max-width: 820px) {
+  #hero .in, .two, #facts .in { grid-template-columns: minmax(0, 1fr); }
+  #hero .in { gap: 0; } #read { padding-bottom: 0; }
+  .bar label { margin-left: 0; }
+  table { font-size: 14px; } th, td { padding-left: 8px; }
+}
+</style>
+</head>
+<body>
+<div id="warn" role="alert" hidden><div class="in">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M12 2 1 21h22z"/><path fill="#dc3c3d" d="M11 9h2v6h-2zm0 7.500h2v2h-2z"/></svg>
+  <span id="warntext"></span></div></div>
+
+<div id="hero">
+  <svg id="ridge" viewBox="0 0 1200 220" preserveAspectRatio="none" aria-hidden="true">
+    <path fill="var(--ridge-far)" d="M0 120 90 70l60 34L270 22l70 62 60-28 110 74 120-96 90 72 70-40 130 88 100-70 80 44 100-58v180H0z"/>
+    <path fill="var(--ridge)" d="M0 150c90-40 170-30 260 0s190 20 290-14 210-20 320 12 220 8 330-26v98H0z"/>
+    <path fill="var(--ground)" d="M0 196c220-18 420-10 620-6s400-8 580-2v32H0z"/>
+  </svg>
+  <div class="in">
+    <div id="read">
+      <h1>Cabin battery</h1>
+      <p id="soc">–</p>
+      <p id="left">Waiting for the first reading</p>
+      <p class="note" id="second"></p>
+      <p class="note" id="age"></p>
+    </div>
+    <svg id="scene" viewBox="0 0 600 430" role="img" aria-labelledby="scenetitle">
+      <title id="scenetitle">Live power flow between solar panels, generator, battery and house</title>
+      <g id="stars" fill="#fff"></g>
+      <circle id="orb" cx="300" cy="72" r="26"/>
+      <!-- solar panels -->
+      <path fill="#0b1514" d="M62 330l14-70h10l-8 70zM168 330l-8-70h10l12 70z"/>
+      <path fill="#16305c" d="M52 206h146l22 74H30z"/><path fill="#2b5596" d="M52 206h73v74H30z" opacity=".55"/>
+      <path stroke="#a9c3e6" stroke-width="2" fill="none" d="M52 206h146l22 74H30zM41 243h168M100 206l-10 74M150 206l10 74"/>
+      <!-- cabin -->
+      <path fill="#5b3a2a" d="M402 226h152v106H402z"/><path fill="#462b20" d="M500 226h54v106h-54z"/>
+      <path stroke="#3a231a" stroke-width="2" d="M402 247h152M402 268h152M402 289h152M402 310h152"/>
+      <path fill="#33201a" d="M510 152h20v44h-20z"/>
+      <path fill="#23302f" d="M478 148 584 236H372z"/><path fill="#e9f0f2" d="M478 148 584 236h-18l-88-72-88 72h-18z"/>
+      <path class="lamp" d="M418 258h34v32h-34z"/><path class="lamp" d="M512 258h28v32h-28z"/>
+      <path stroke="#33201a" stroke-width="3" d="M435 258v32M418 274h34M526 258v32"/>
+      <path fill="#2a1a14" d="M466 264h32v68h-32z"/>
+      <path fill="#e9f0f2" d="M-1600 338c500-20 1100-6 1600-8 150-10 420-8 600 0 500 4 900-14 1600 4v12H-1600z"/><path fill="var(--ground)" d="M-1600 343c500-20 1100-6 1600-8 150-9 420-7 600 0 500 4 900-14 1600 4v200H-1600z"/>
+      <!-- wires, then the moving dots on top -->
+      <path class="wire" d="M126 290V312H280M320 312H440V326M300 330V352M172 379H192V327H280"/>
+      <path class="flow" id="fgen" stroke="var(--gen)" d="M172 379H192V327H280" style="display:none"/>
+      <path class="flow" id="fsolar" stroke="var(--solar)" d="M126 290V312H280"/>
+      <path class="flow" id="fhouse" stroke="var(--house)" d="M320 312H440V326"/>
+      <path class="flow" id="fbatt" stroke="var(--battery)" d="M300 352V330"/>
+      <!-- inverter -->
+      <rect x="272" y="276" width="56" height="58" rx="6" fill="#dfe7e4"/><path fill="#b4c2bd" d="M306 276h16a6 6 0 0 1 6 6v46a6 6 0 0 1-6 6h-16z"/>
+      <rect x="280" y="285" width="40" height="18" rx="3" fill="#12211f"/><path stroke="#53c556" stroke-width="2" fill="none" d="M284 294q5-9 10 0t10 0 10 0"/>
+      <!-- generator -->
+      <g id="gen" opacity=".55"><path fill="none" stroke="#dfe7e4" stroke-width="5" stroke-linejoin="round" d="M72 354V342H154V354"/>
+        <path fill="#0b1514" d="M68 404h18v8H68zM140 404h18v8h-18z"/><rect x="50" y="352" width="126" height="54" rx="9" fill="#0b1514" stroke="#dfe7e4" stroke-width="4"/></g>
+      <text class="w" x="113" y="388" id="wgen">–</text><text class="t" x="113" y="428">Generator</text>
+      <!-- battery -->
+      <rect x="212" y="352" width="176" height="54" rx="9" fill="#0b1514" stroke="#dfe7e4" stroke-width="4"/><rect x="390" y="368" width="10" height="22" rx="3" fill="#dfe7e4"/>
+      <rect id="charge" x="219" y="359" width="0" height="40" rx="4" fill="var(--battery)"/>
+      <text class="t" x="125" y="158">Solar</text><text class="w" x="125" y="188" id="wsolar">–</text>
+      <text class="t" x="478" y="102">House</text><text class="w" x="478" y="132" id="whouse">–</text>
+      <text class="w" x="300" y="388" id="wbatt">–</text><text class="t" x="300" y="426" id="tbatt">Battery</text>
+    </svg>
+  </div>
+</div>
+<div class="trouble" id="trouble" hidden><div class="in"></div></div>
+<div class="trouble" id="alarms" hidden><div class="in"></div></div>
+
+<main class="in">
+  <div class="bar">
+    <div class="pick" id="range" role="group" aria-label="Time shown">
+      <button data-h="24" aria-pressed="true">24 hours</button><button data-h="168" aria-pressed="false">7 days</button><button data-h="720" aria-pressed="false">30 days</button>
+    </div>
+    <label for="limit">Warn me below
+      <select id="limit"><option value="0">Off</option><option>10</option><option>20</option><option>30</option><option>40</option><option>50</option></select></label>
+  </div>
+
+  <section class="chart">
+    <div class="head"><h2>Battery level</h2>
+      <div class="key"><span><i style="--c:var(--battery)"></i>BMS</span><span><i class="dash" style="--c:var(--soft)"></i>Inverter’s estimate</span></div></div>
+    <div class="plot" id="plevel"></div>
+  </section>
+  <section class="chart">
+    <div class="head"><h2>Power</h2>
+      <div class="key"><span><i style="--c:var(--solar)"></i>Solar</span><span><i style="--c:var(--house)"></i>House</span><span><i style="--c:var(--gen)"></i>Generator</span><span><i style="--c:var(--battery)"></i>Battery (above zero is charging)</span></div></div>
+    <div class="plot" id="ppower"></div>
+  </section>
+
+  <div class="two">
+    <section>
+      <div class="head"><h2>Energy each day</h2>
+        <div class="key"><span><i class="box" style="--c:var(--solar)"></i>Solar</span><span><i class="box" style="--c:var(--gen)"></i>Generator</span><span><i class="box" style="--c:var(--house)"></i>House</span></div></div>
+      <div class="big"><p><b id="dsolar">–</b><span class="soft">kWh solar today</span></p><p><b id="dgen">–</b><span class="soft">kWh generator today</span><br><span class="soft" id="dgenh"></span></p><p><b id="dhouse">–</b><span class="soft">kWh used today</span></p></div>
+      <div class="plot" id="pdaily"></div>
+    </section>
+    <section>
+      <div class="head"><h2>Cell balance</h2><span class="soft" id="spread"></span></div>
+      <p class="soft" style="margin:12px 0">Each bar shows how far a cell is from the average.</p>
+      <div id="cells"></div>
+    </section>
+  </div>
+</main>
+
+<div id="facts"><div class="in">
+  <section><h2>JK BMS</h2><p class="soft" id="bage"></p><dl id="fbms"></dl>
+    <div class="tools"><a href="/settings">BMS settings</a><button id="phone">Free Bluetooth for the phone app</button></div>
+    <p class="soft" id="phonenote" role="status" style="margin-top:10px"></p></section>
+  <section><h2>VEVOR inverter</h2><p class="soft" id="iage"></p><dl id="finv"></dl></section>
+</div></div>
+<footer><div class="in">
+  <details><summary>Daily energy as a table</summary><table><thead><tr><th>Day</th><th>Solar kWh</th><th>Generator kWh</th><th>Generator hours</th><th>House kWh</th><th>Hours recorded</th></tr></thead><tbody id="dtable"></tbody></table></details>
+  <p><a href="/history.csv" download="battery-history.csv">Download all saved history (CSV)</a></p>
+</div></footer>
+
+<script>
+{
+const $ = id => document.getElementById(id), known = v => v !== null && v !== undefined;
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, text) => { const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]); if (known(text)) e.textContent = text; return e; };
+const html = (tag, text, cls) => { const e = document.createElement(tag); if (known(text)) e.textContent = text; if (cls) e.className = cls; return e; };
+const watts = w => Math.abs(w) >= 1000 ? `${(w / 1000).toFixed(2)} kW` : `${Math.round(w)} W`;
+const ago = s => s < 60 ? `${Math.max(0, Math.round(s))} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${(s / 3600).toFixed(1)} h ago`;
+const span = h => h >= 48 ? `${Math.round(h / 24)} days` : h >= 10 ? `${Math.round(h)} hours`
+  : h >= 1 ? `${Math.floor(h)} h ${Math.round(h % 1 * 60 / 5) * 5 % 60} min` : `${Math.round(h * 60)} min`;
+let freed = false;
+let hours = 24, series = null, days = [], limit = 20;
+try { limit = Number(localStorage.getItem("limit") ?? 20); } catch {}
+$("limit").value = String(limit);
+
+/* ---- scene ---- */
+for (let i = 0; i < 46; i++) $("stars").append(el("circle", { cx: (i * 137) % 600, cy: (i * 53) % 150 + 4, r: i % 5 ? 1.1 : 2, opacity: .45 + (i % 4) * .15 }));
+function sky() {
+  const now = new Date(), h = now.getHours() + now.getMinutes() / 60;
+  const mode = h < 6.5 || h >= 19 ? "night" : h < 8.5 ? "dawn" : h < 16.5 ? "day" : "dusk";
+  document.documentElement.dataset.sky = mode;
+  $("stars").style.display = mode === "night" ? "" : "none";
+  $("orb").setAttribute("fill", mode === "night" ? "#e8edf5" : mode === "day" ? "#ffe08a" : "#ffc07a");
+  $("orb").setAttribute("cy", mode === "night" || mode === "day" ? 60 : 150);
+}
+function flow(id, w) {
+  const path = $(id), on = known(w) && Math.abs(w) >= 10;
+  path.style.display = on ? "" : "none";
+  if (on) path.style.setProperty("--t", `${Math.max(.7, 4 - Math.log10(Math.abs(w)) * 1.05).toFixed(2)}s`);
+}
+const field = (d, title) => d?.fields?.find(f => f.title === title)?.value;
+
+/* ---- live values ---- */
+function facts(list, rows) {
+  list.replaceChildren();
+  for (const [k, v] of rows) list.append(html("dt", k), html("dd", v));
+}
+function ageOf(entry, now) {
+  const age = known(entry.last_success) ? now - entry.last_success : null;
+  return { age, stale: age === null || age > entry.poll_seconds * 3 + 60 };
+}
+function live(s) {
+  const b = s.bms.data, i = s.inverter.data, ba = ageOf(s.bms, s.now), ia = ageOf(s.inverter, s.now);
+  document.body.classList.toggle("old", !!b && ba.stale);
+  const soc = $("soc"); soc.textContent = b ? b.soc : "–"; if (b) soc.append(html("small", "%"));
+  document.title = b && !ba.stale ? `${b.soc}% · Cabin battery` : "Cabin battery";
+  $("charge").setAttribute("width", b ? 162 * b.soc / 100 : 0);
+  const e = s.estimate;
+  $("left").textContent = !b ? (s.bms.error ? "The BMS can’t be read" : "Waiting for the first reading") : ba.stale ? "This is an old reading"
+    : !e || e.state === "steady" ? "Holding steady"
+    : e.state === "charging" ? `Full in about ${span(e.hours)}` : `About ${span(e.hours)} left at this rate`;
+  $("second").textContent = i && known(i.soc) ? `The inverter estimates ${i.soc}%${ia.stale ? " (old reading)" : ""}.` : "";
+  $("age").textContent = ba.age === null ? "" : `Read ${ago(ba.age)}`;
+
+  const solar = ia.stale ? null : field(i, "Solar power"), house = ia.stale ? null : field(i, "Load power");
+  const genV = ia.stale ? null : field(i, "Generator voltage"), running = known(genV) && genV >= 50;
+  const gen = running ? Math.abs(field(i, "Generator power")) : null;
+  $("wgen").textContent = running ? watts(gen) : known(genV) ? "Off" : "–";
+  $("gen").setAttribute("opacity", running ? 1 : .55); flow("fgen", gen);
+  const batt = b && !ba.stale ? b.power : ia.stale ? null : field(i, "Battery power");
+  $("wsolar").textContent = known(solar) ? watts(solar) : "–";
+  $("whouse").textContent = known(house) ? watts(house) : "–";
+  $("wbatt").textContent = known(batt) ? watts(Math.abs(batt)) : "–";
+  $("tbatt").textContent = !known(batt) ? "Battery" : batt > 10 ? "Battery, charging" : batt < -10 ? "Battery, supplying power" : "Battery, idle";
+  flow("fsolar", solar); flow("fhouse", house); flow("fbatt", batt);
+  $("fbatt").setAttribute("d", batt > 0 ? "M300 330V352" : "M300 352V330");
+  document.querySelectorAll(".lamp").forEach(l => l.setAttribute("fill", house > 10 ? "#ffd27a" : "#1a2826"));
+
+  const errors = [["BMS", s.bms.error], ["Inverter", s.inverter.error]].filter(x => x[1]);
+  $("trouble").hidden = !errors.length;
+  $("trouble").firstElementChild.replaceChildren(...errors.map(([n, t]) => html("p", `${n}: ${t}`)));
+  const low = b && !ba.stale && limit && b.soc < limit;
+  $("warn").hidden = !low;
+  const message = low ? `Battery is low: ${b.soc}%, below your ${limit}% warning level.` : "";
+  if ($("warntext").textContent !== message) $("warntext").textContent = message;
+
+  const alarms = b && !ba.stale ? (b.alarms || []) : [], wires = b?.wire_warning_cells || [];
+  $("alarms").hidden = !alarms.length;
+  const said = alarms.length ? `BMS alarms: ${alarms.map(a => a === "Balance wire resistance" && wires.length ? `${a} (cell${wires.length > 1 ? "s" : ""} ${wires.join(", ")})` : a).join("; ")}.` : "";
+  if ($("alarms").textContent !== said) $("alarms").firstElementChild.textContent = said;
+  freed = s.bms_free_until > s.now;
+  $("phone").textContent = freed ? "Reconnect to the BMS now" : "Free Bluetooth for the phone app";
+  $("phonenote").textContent = freed ? `The phone app can connect until ${clock(s.bms_free_until)}. Then the dashboard reconnects.` : "";
+
+  $("bage").textContent = ba.age === null ? "No reading yet" : `Bluetooth, read ${ago(ba.age)}`;
+  $("iage").textContent = ia.age === null ? "No reading yet" : `${i.source === "wifi" ? "Local Wi-Fi" : "SmartESS cloud"}, read ${ago(ia.age)}`;
+  if (b) {
+    const rows = [["Voltage", `${b.voltage.toFixed(2)} V`], ["Current", `${b.current.toFixed(1)} A`],
+      ["Charge left", `${b.remaining_ah.toFixed(1)} of ${b.capacity_ah} Ah`], ["Cycles", b.cycles]];
+    if (known(b.temp_1)) rows.push(["Battery temperature", `${b.temp_1} °C`]);
+    if (known(b.temp_mos)) rows.push(["BMS temperature", `${b.temp_mos} °C`]);
+    if (b.wire_ohms?.some(x => x)) rows.push(["Balance wire resistance", b.wire_ohms.map((x, n) => x ? `Cell ${n + 1}: ${x.toFixed(3)} Ω` : "").filter(Boolean).join(", ")]);
+    facts($("fbms"), rows); cells(b);
+  }
+  if (i) facts($("finv"), [...(i.mode ? [["Mode", i.mode]] : []), ...i.fields
+    .filter(f => i.source === "wifi" ? !/SOC|^(Load|Solar|Battery|Generator) power$/.test(f.title) : /batt/i.test(f.title)).map(f => [f.title, `${f.value} ${f.unit}`])]);
+}
+function cells(b) {
+  const mean = b.cell_sum / b.cells.length, off = b.cells.map(v => (v - mean) * 1000);
+  const top = Math.max(20, ...off.map(Math.abs)), gap = Math.round((b.cell_max - b.cell_min) * 1000);
+  $("spread").textContent = `${gap} mV apart, ${gap <= 15 ? "very even" : gap <= 40 ? "fairly even" : "uneven, worth watching"}`;
+  $("cells").replaceChildren(...b.cells.map((v, n) => {
+    const row = html("div", null, "cell"), track = html("div", null, "track"), bar = html("i"), w = Math.abs(off[n]) / top * 50;
+    bar.style.cssText = `width:${Math.max(w, .6)}%;${off[n] < 0 ? "right" : "left"}:50%;background:var(--battery)`;
+    track.append(bar); track.title = `${off[n] >= 0 ? "+" : "−"}${Math.abs(off[n]).toFixed(1)} mV from average`;
+    row.append(html("span", `Cell ${n + 1}`), track, html("span", `${v.toFixed(3)} V`));
+    return row;
+  }));
+}
+
+/* ---- charts ---- */
+function ticks(lo, hi, n) {
+  const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].find(m => m * p >= raw) * p, out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step / 1e6; v += step) out.push(Math.round(v * 1e6) / 1e6);
+  return out;
+}
+const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const day = t => new Date(t * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+function timeTicks(a, b, most) {
+  const steps = [600, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 432000, 604800];
+  const step = steps.find(x => (b - a) / x <= most) || 1209600, shift = new Date(a * 1000).getTimezoneOffset() * 60, out = [];
+  for (let t = Math.ceil((a - shift) / step) * step + shift; t <= b; t += step) out.push([t, step >= 86400 ? new Date(t * 1000).toLocaleDateString([], { day: "numeric", month: "short" }) : b - a > 93600 ? new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "numeric" }) : clock(t)]);
+  return out;
+}
+function place(tip, box, x) {
+  tip.hidden = false;
+  const w = tip.offsetWidth; tip.style.left = `${x + 14 + w > box.clientWidth ? Math.max(0, x - w - 14) : x + 14}px`;
+}
+function lineChart(box, lines, { lo, hi, fmt, height, mark }) {
+  box.replaceChildren();
+  const rows = series?.rows || [], col = name => series.columns.indexOf(name);
+  const usable = rows.filter(r => lines.some(l => known(r[col(l.col)])));
+  if (usable.length < 2) {
+    box.append(html("p", "History starts now. The line appears after a few minutes and fills in while the dashboard runs.", "empty")); return;
+  }
+  const W = box.clientWidth, H = height, m = { l: 58, r: 12, t: 12, b: 28 };
+  const t1 = Math.max(Date.now() / 1000, usable.at(-1)[0]), t0 = Math.max(t1 - hours * 3600, Math.min(usable[0][0], t1 - 3600));
+  if (!known(lo)) {
+    const all = usable.flatMap(r => lines.map(l => r[col(l.col)])).filter(known);
+    lo = Math.min(0, ...all); hi = Math.max(100, ...all); const pad = (hi - lo) * .06; hi += pad; if (lo < 0) lo -= pad;
+  }
+  const X = t => m.l + (t - t0) / (t1 - t0) * (W - m.l - m.r), Y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+  const svg = el("svg", { height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": lines.map(l => l.name).join(", ") });
+  for (const v of ticks(lo, hi, 5)) {
+    svg.append(el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: v === 0 ? "var(--soft)" : "var(--line)" }),
+      el("text", { x: m.l - 10, y: Y(v) + 4, "text-anchor": "end" }, fmt(v)));
+  }
+  for (const [t, label] of timeTicks(t0, t1, W / 72)) if (X(t) > m.l + 20 && X(t) < W - 34) svg.append(el("text", { x: X(t), y: H - 6, "text-anchor": "middle" }, label));
+  if (mark) svg.append(el("line", { x1: m.l, x2: W - m.r, y1: Y(mark), y2: Y(mark), stroke: "var(--low)", "stroke-width": 1.5 }),
+    el("text", { x: W - m.r, y: Y(mark) - 6, "text-anchor": "end" }, `Warning at ${mark}%`));
+  for (const l of lines) {
+    const runs = []; let run = null, last = null;
+    for (const r of usable) {
+      const v = r[col(l.col)]; if (!known(v)) continue;
+      if (l.hideZero && !v) { run = null; continue; }
+      if (!run || r[0] - last > Math.max(series.bucket * 2.5, 420)) runs.push(run = []);
+      run.push([X(r[0]), Y(v)]); last = r[0];
+    }
+    for (const p of runs) {
+      const d = "M" + p.map(a => `${a[0].toFixed(1)} ${a[1].toFixed(1)}`).join("L");
+      if (l.fill) svg.append(el("path", { d: `${d}L${p.at(-1)[0]} ${Y(Math.max(lo, 0))}L${p[0][0]} ${Y(Math.max(lo, 0))}Z`, fill: l.color, opacity: .2 }));
+      svg.append(el("path", { d, fill: "none", stroke: l.color, "stroke-width": l.dash ? 2 : 2.5, "stroke-linejoin": "round", "stroke-linecap": "round", ...(l.dash && { "stroke-dasharray": "6 6" }) }));
+    }
+  }
+  const hair = el("g", { visibility: "hidden" }), bar = el("line", { y1: m.t, y2: H - m.b, stroke: "var(--ink)" }); hair.append(bar);
+  const dots = lines.map(l => { const c = el("circle", { r: 5, fill: l.color, stroke: "var(--ground)", "stroke-width": 2 }); hair.append(c); return c; });
+  const tip = html("div", null, "tip"); tip.hidden = true; svg.append(hair); box.append(svg, tip);
+  svg.addEventListener("pointermove", ev => {
+    const x = ev.clientX - svg.getBoundingClientRect().left;
+    const r = usable.reduce((a, c) => Math.abs(X(c[0]) - x) < Math.abs(X(a[0]) - x) ? c : a), px = X(r[0]);
+    hair.setAttribute("visibility", "visible"); bar.setAttribute("x1", px); bar.setAttribute("x2", px);
+    tip.replaceChildren(html("b", `${day(r[0])}, ${clock(r[0])}`));
+    lines.forEach((l, n) => {
+      const v = r[col(l.col)]; dots[n].style.display = known(v) ? "" : "none"; if (!known(v)) return;
+      dots[n].setAttribute("cx", px); dots[n].setAttribute("cy", Y(v));
+      const p = html("div"), i = html("i"); i.style.setProperty("--c", l.color === "var(--soft)" ? "#7d918a" : l.color); p.append(i, `${l.name} ${fmt(v)}`); tip.append(p);
+    });
+    place(tip, box, px);
+  });
+  svg.addEventListener("pointerleave", () => { hair.setAttribute("visibility", "hidden"); tip.hidden = true; });
+}
+function dailyChart() {
+  const box = $("pdaily"), pad = n => String(n).padStart(2, "0"), n = new Date(), today = `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`;
+  const now = days.find(d => d.day === today);
+  $("dsolar").textContent = now ? now.solar_kwh.toFixed(1) : "–"; $("dhouse").textContent = now ? now.load_kwh.toFixed(1) : "–";
+  $("dgen").textContent = known(now?.gen_kwh) ? now.gen_kwh.toFixed(1) : "–";
+  $("dgenh").textContent = now?.gen_hours ? `ran ${span(now.gen_hours)}` : "";
+  $("dtable").replaceChildren(...[...days].reverse().map(d => { const tr = html("tr"); tr.append(html("td", new Date(`${d.day}T12:00`).toLocaleDateString([], { month: "short", day: "numeric" })), html("td", d.solar_kwh.toFixed(2)), html("td", known(d.gen_kwh) ? d.gen_kwh.toFixed(2) : "–"), html("td", known(d.gen_hours) ? d.gen_hours.toFixed(1) : "–"), html("td", d.load_kwh.toFixed(2)), html("td", d.hours)); return tr; }));
+  box.replaceChildren();
+  if (!days.length) { box.append(html("p", "The first day’s bars appear after a few minutes.", "empty")); return; }
+  const W = box.clientWidth, H = 210, m = { l: 34, r: 4, t: 10, b: 26 }, shown = days.slice(W < 420 ? -7 : -14);
+  const hi = Math.max(1, ...shown.flatMap(d => [d.solar_kwh, d.load_kwh, d.gen_kwh || 0])) * 1.05, Y = v => m.t + (hi - v) / hi * (H - m.t - m.b);
+  const slot = (W - m.l - m.r) / Math.max(7, shown.length), bw = Math.min(16, slot * .24);
+  const svg = el("svg", { height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Solar, generator and house energy per day" }), tip = html("div", null, "tip"); tip.hidden = true;
+  for (const v of ticks(0, hi, 4)) svg.append(el("line", { x1: m.l, x2: W, y1: Y(v), y2: Y(v), stroke: v ? "var(--line)" : "var(--soft)" }), el("text", { x: m.l - 8, y: Y(v) + 4, "text-anchor": "end" }, v));
+  shown.forEach((d, k) => {
+    const c = m.l + slot * (k + .5), date = new Date(`${d.day}T12:00`);
+    [["solar_kwh", "solar", -1.5 * bw - 2], ["gen_kwh", "gen", -.5 * bw], ["load_kwh", "house", .5 * bw + 2]].forEach(([key, color, dx]) => {
+      const y = Y(d[key] || 0), h = Y(0) - y, r = Math.min(4, h);
+      if (h > .3) svg.append(el("path", { fill: `var(--${color})`, d: `M${c + dx} ${Y(0)}v${-(h - r)}q0 ${-r} ${r} ${-r}h${bw - 2 * r}q${r} 0 ${r} ${r}v${h - r}z` }));
+    });
+    svg.append(el("text", { x: c, y: H - 6, "text-anchor": "middle" }, slot > 44 || shown.length <= 7 ? date.toLocaleDateString([], { weekday: "short" }) : date.getDate()));
+    const hit = el("rect", { x: c - slot / 2, y: 0, width: slot, height: H, fill: "transparent" });
+    const show = () => { tip.replaceChildren(html("b", day(date / 1000)), html("div", `Solar ${d.solar_kwh.toFixed(2)} kWh`), ...(known(d.gen_kwh) ? [html("div", `Generator ${d.gen_kwh.toFixed(2)} kWh${d.gen_hours ? `, ran ${span(d.gen_hours)}` : ""}`)] : []), html("div", `House ${d.load_kwh.toFixed(2)} kWh`), html("div", `${d.hours} h recorded`)); place(tip, box, c); };
+    hit.addEventListener("pointerenter", show); hit.addEventListener("pointerdown", show); svg.append(hit);
+  });
+  svg.addEventListener("pointerleave", () => { tip.hidden = true; }); box.append(svg, tip);
+}
+function draw() {
+  const small = innerWidth < 600;
+  lineChart($("plevel"), [{ col: "inv_soc", name: "Inverter", color: "var(--soft)", dash: true }, { col: "bms_soc", name: "BMS", color: "var(--battery)", fill: true }],
+    { lo: 0, hi: 100, fmt: v => `${Math.round(v)}%`, height: small ? 220 : 280, mark: limit });
+  lineChart($("ppower"), [{ col: "solar_watts", name: "Solar", color: "var(--solar)", fill: true }, { col: "load_watts", name: "House", color: "var(--house)" }, { col: "gen_watts", name: "Generator", color: "var(--gen)", hideZero: true }, { col: "bms_watts", name: "Battery", color: "var(--battery)" }],
+    { fmt: watts, height: small ? 240 : 320 });
+  dailyChart();
+}
+
+/* ---- refresh ---- */
+let failed = false;
+const get = async url => { const r = await fetch(url, { cache: "no-store" }); if (!r.ok) throw Error(url); return r.json(); };
+async function refresh() {
+  try { live(await get("/api/status")); failed = false; } catch (err) {
+    if (!(err instanceof TypeError) && !/api/.test(err.message)) console.error(err);
+    failed = true; document.body.classList.add("old"); $("trouble").hidden = false;
+    $("trouble").firstElementChild.replaceChildren(html("p", "The dashboard program isn’t running, so these readings are old."));
+  }
+}
+async function load() {
+  const asked = hours;
+  try {
+    const [s, d] = await Promise.all([get(`/api/history?hours=${asked}`), get("/api/daily")]);
+    if (asked === hours) { series = s; days = d; draw(); }
+  } catch { /* refresh() already says the program has stopped */ }
+}
+$("range").addEventListener("click", e => {
+  if (!e.target.dataset.h) return;
+  hours = Number(e.target.dataset.h); for (const b of $("range").children) b.setAttribute("aria-pressed", b === e.target); load();
+});
+$("limit").addEventListener("change", e => { limit = Number(e.target.value); try { localStorage.setItem("limit", limit); } catch {} draw(); refresh(); });
+$("phone").addEventListener("click", async () => {
+  try {
+    const r = await fetch("/api/bluetooth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ free: !freed }) });
+    if (!r.ok) throw Error(r.status); refresh();
+  } catch { $("phonenote").textContent = "That did not work. Is the dashboard program still running?"; }
+});
+let wide = innerWidth, timer;
+addEventListener("resize", () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(timer); timer = setTimeout(draw, 120); });
+sky(); refresh(); load();
+setInterval(refresh, 5000); setInterval(load, 60000); setInterval(sky, 60000);
+}
+</script>
+</body>
+</html>

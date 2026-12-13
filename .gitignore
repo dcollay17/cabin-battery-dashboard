@@ -1,0 +1,13 @@
+# Secrets and personal data — never publish these
+config.json
+
+# Saved readings (local only)
+history.db
+history.db-wal
+history.db-shm
+settings-changes.csv
+
+# Python virtual environment (rebuilt on each machine)
+.venv/
+__pycache__/
+*.pyc

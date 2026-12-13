@@ -1,0 +1,18 @@
+{
+  "port": 8000,
+  "listen": "127.0.0.1",
+  "bms": {
+    "address": "",
+    "protocol": "auto",
+    "poll_seconds": 10
+  },
+  "inverter": {
+    "source": "wifi",
+    "host": "",
+    "module_pn": "",
+    "username": "YOUR_SMARTESS_USERNAME",
+    "password": "YOUR_SMARTESS_PASSWORD",
+    "serial": "",
+    "poll_seconds": 15
+  }
+}

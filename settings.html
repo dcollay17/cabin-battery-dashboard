@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BMS settings · Cabin battery</title>
+<style>
+:root { color-scheme: dark; --ground: #12211f; --raise: #1b2e2b; --line: #2d4440; --ink: #eef5f1; --soft: #a9bdb6; --battery: #338ced; --low: #dc3c3d; }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.5 Bahnschrift, "DIN Alternate", "Roboto", system-ui, sans-serif; }
+main { max-width: 860px; margin: auto; padding: 24px clamp(16px, 4vw, 48px) 64px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 34px; line-height: 1.15; margin: 12px 0 8px; }
+h2 { font-size: 22px; line-height: 1.2; margin: 40px 0 8px; }
+a { color: var(--ink); }
+.soft { color: var(--soft); }
+:focus-visible { outline: 3px solid var(--battery); outline-offset: 2px; }
+.notice { background: var(--raise); border-radius: 10px; padding: 14px 18px; margin-top: 16px; overflow-wrap: anywhere; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto 112px; gap: 4px 20px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.row b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row small { display: block; color: var(--soft); font-size: 14px; }
+button { font: inherit; color: var(--ink); background: var(--raise); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 0 16px; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+button.go { background: var(--ink); color: var(--ground); font-weight: 600; }
+button.danger { background: var(--low); border-color: var(--low); color: #fff; font-weight: 600; }
+dialog { background: var(--ground); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 24px; width: min(440px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgb(0 0 0 / .6); }
+dialog h2 { margin: 0 0 8px; }
+label { display: block; margin-top: 16px; }
+input { font: inherit; width: 100%; min-height: 44px; margin-top: 4px; padding: 0 12px; color: var(--ink); background: var(--raise); border: 1px solid var(--line); border-radius: 8px; }
+.act { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }
+#result { margin-top: 16px; font-weight: 600; }
+table { border-collapse: collapse; width: 100%; } th, td { text-align: left; font-weight: 400; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; } th { color: var(--soft); }
+@media (max-width: 560px) { .row { grid-template-columns: minmax(0, 1fr) auto; } .row > div { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<main>
+  <a href="/">Back to the dashboard</a>
+  <h1>BMS settings</h1>
+  <p class="soft">These limits protect the battery. A wrong one can damage the cells or cut the power, so change one at a time and only if you know the right value for your cells.</p>
+  <p class="notice" id="state" role="status">Loading</p>
+  <div id="list"></div>
+  <section id="past" hidden><h2>Recent changes</h2><table><thead><tr><th>When</th><th>Setting</th><th>From</th><th>To</th><th>Result</th></tr></thead><tbody id="rows"></tbody></table></section>
+</main>
+
+<dialog id="box" aria-labelledby="title">
+  <form id="form" autocomplete="off">
+    <h2 id="title"></h2>
+    <p class="soft" id="about"></p>
+    <label id="lvalue">New value <span class="soft" id="limits"></span><input id="value" type="number" inputmode="decimal"></label>
+    <label id="lword" hidden>Type TURN OFF to confirm<input id="word" autocapitalize="characters"></label>
+    <label>PIN<input id="pin" type="password" autocomplete="off" required></label>
+    <p id="result" role="alert"></p>
+    <div class="act"><button type="button" id="close">Cancel</button><button class="go" id="send"></button></div>
+  </form>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const html = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+let data = null, open = null, busy = false;
+const num = v => String(Math.round(v * 10000) / 10000);
+const show = (s, v) => s.switch ? (v ? "On" : "Off") : `${num(v)} ${s.unit}`;
+
+function draw() {
+  const v = data.values, ready = v && data.supported && data.pin_set;
+  $("state").textContent = !v ? (data.free_until > data.now ? "Bluetooth is free for the phone app right now, so the BMS is not connected." : "The BMS is not connected right now. Trying to connect.")
+    : !data.supported ? "You can look, but changes are not supported on this BMS model."
+    : !data.pin_set ? "View only. To allow changes, double-click set-pin.bat in the dashboard folder and choose a PIN, then reload this page."
+    : `Read from the BMS at ${new Date(data.read_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Every change is read back to check it worked.`;
+  const groups = new Map();
+  if (v) for (const s of data.settings) { if (!groups.has(s.group)) groups.set(s.group, []); groups.get(s.group).push(s); }
+  $("list").replaceChildren(...[...groups].map(([name, items]) => {
+    const part = html("section"); part.append(html("h2", name));
+    for (const s of items) {
+      const row = html("div", undefined, "row"), what = html("div", s.label), b = html("button", s.switch ? (v[s.key] ? "Turn off" : "Turn on") : "Change");
+      if (s.note) what.append(html("small", s.note));
+      b.disabled = !ready; b.setAttribute("aria-label", `${b.textContent}: ${s.label}`);
+      b.addEventListener("click", () => ask(s)); row.append(what, html("b", show(s, v[s.key])), b); part.append(row);
+    }
+    return part;
+  }));
+  $("past").hidden = !data.changes.length;
+  $("rows").replaceChildren(...data.changes.map(c => {
+    const s = data.settings.find(x => x.key === c.setting), tr = html("tr"), say = x => s && x !== "" ? show(s, Number(x)) : x;
+    tr.append(html("td", c.time), html("td", s ? s.label : c.setting), html("td", say(c.old)), html("td", say(c.new)), html("td", c.result)); return tr;
+  }));
+}
+function ask(s) {
+  open = { s, old: data.values[s.key], done: false };
+  const off = s.switch && open.old;
+  $("title").textContent = s.switch ? `Turn ${off ? "off" : "on"} ${s.label.toLowerCase()}?` : s.label;
+  $("about").textContent = s.key === "discharging" && off
+    ? "The inverter loses the battery and the house goes dark. If this computer or the Wi-Fi runs from it, you can only turn it back on with the JK phone app."
+    : `Now ${show(s, open.old)}. ${s.note}`;
+  $("lvalue").hidden = !!s.switch; $("limits").textContent = `(${num(s.min)} to ${num(s.max)} ${s.unit})`;
+  Object.assign($("value"), { min: s.min, max: s.max, step: "any", value: s.switch ? "" : num(open.old), required: !s.switch });
+  $("lword").hidden = !(s.key === "discharging" && off); $("word").value = ""; $("pin").value = ""; $("result").textContent = "";
+  $("send").hidden = false; $("send").className = off ? "danger" : "go"; $("send").textContent = s.switch ? `Turn ${off ? "off" : "on"}` : "Change setting"; $("close").textContent = "Cancel";
+  $("box").showModal(); $(s.switch ? "pin" : "value").focus();
+}
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (busy || open.done) return;
+  const s = open.s, next = s.switch ? (open.old ? 0 : 1) : Number($("value").value);
+  busy = true; $("send").disabled = $("close").disabled = true; $("result").textContent = "Sending to the BMS and checking";
+  try {
+    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: s.key, old: open.old, new: next, pin: $("pin").value, confirm: $("word").value.trim().toUpperCase() }) });
+    if (!r.ok) throw Error(`The dashboard refused the request (${r.status}).`);
+    const a = await r.json(); if (!a.ok) throw Error(a.error);
+    open.done = true; $("send").hidden = true; $("close").textContent = "Close";
+    $("result").textContent = `Done. The BMS now shows ${show(s, a.value)}.${a.also_changed.length ? ` The BMS also changed ${a.also_changed.join("; ")}.` : ""}`;
+  } catch (err) {
+    $("result").textContent = err instanceof TypeError ? "No answer from the dashboard. Reload the page and check the value before trying again." : err.message;
+  } finally { busy = false; $("send").disabled = $("close").disabled = false; $("pin").value = ""; load(); }
+});
+$("close").addEventListener("click", () => $("box").close());
+$("box").addEventListener("cancel", e => { if (busy) e.preventDefault(); });
+async function load() {
+  try { const r = await fetch("/api/settings", { cache: "no-store" }), d = await r.json(); if (d.error) throw Error(d.error); data = d; draw(); }
+  catch (err) { $("state").textContent = err instanceof TypeError ? "The dashboard program isn’t running." : err.message; }
+}
+load(); setInterval(() => { if (!$("box").open) load(); }, 5000);
+}
+</script>
+</body>
+</html>
